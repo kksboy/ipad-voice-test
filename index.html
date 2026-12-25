@@ -22,6 +22,7 @@ audio{width:100%;max-width:560px;margin-top:12px}
 <input id="keyInput" type="password" placeholder="Gemini APIキー">
 <button id="saveKeyBtn">APIキーを保存</button>
 <button id="recBtn">話す（押して録音開始）</button>
+<button id="speakBtn" disabled>返答を読み上げる</button>
 <button id="playBtn" disabled>録音を再生</button>
 <audio id="player" controls></audio>
 <div id="log"></div>
@@ -33,6 +34,8 @@ var keyInput=document.getElementById('keyInput');
 var saveKeyBtn=document.getElementById('saveKeyBtn');
 var recBtn=document.getElementById('recBtn');
 var playBtn=document.getElementById('playBtn');
+var speakBtn=document.getElementById('speakBtn');
+var lastReply='';
 var player=document.getElementById('player');
 var recording=false,audioCtx=null,stream=null,source=null,processor=null,chunks=[],sampleRate=44100,wavUrl=null,lastBlob=null;
 var history=[];
@@ -114,8 +117,7 @@ function sendToGemini(blob){
         history.push({role:'user',parts:[{text:'（音声で話しました）'}]});
         history.push({role:'model',parts:[{text:text}]});
         if(history.length>12){history=history.slice(history.length-12);}
-        setStatus('返答を読み上げます。');
-        speak(text);
+        lastReply=text;speakBtn.disabled=false;setStatus('返答が届きました。読み上げられない場合は「返答を読み上げる」を押してください。');speak(text);
       }catch(e){setStatus('返答の解析エラー: '+e.message);}
     };
     xhr.onerror=function(){setStatus('通信エラーです。Wi-Fiを確認してください。');};
@@ -176,6 +178,7 @@ recBtn.onclick=function(){
     setStatus('マイクエラー: '+(e&&e.name?e.name:e));
   });
 };
+speakBtn.onclick=function(){if(lastReply){speak(lastReply);setStatus('返答を読み上げ中です。');}};
 playBtn.onclick=function(){
   try{player.play();setStatus('録音を再生中です。');}
   catch(e){setStatus('再生エラー: '+e.message);}
