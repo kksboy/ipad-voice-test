@@ -87,7 +87,12 @@ function blobToBase64(blob,cb){
 function sendToGemini(blob){
   var key=keyInput.value.replace(/^\s+|\s+$/g,'');
   if(!key){setStatus('先にAPIキーを保存してください。');return;}
-  setStatus('Geminiへ送っています。');
+  var sentAt=new Date().getTime();
+  setStatus('Geminiへ送っています。返答まで1分ほどかかることがあります。');
+  var timer=setInterval(function(){
+    var sec=Math.floor((new Date().getTime()-sentAt)/1000);
+    setStatus('Geminiへ送っています。'+sec+'秒経過。返答までお待ちください。');
+  },1000);
   blobToBase64(blob,function(b64){
     if(!b64){setStatus('音声の変換に失敗しました。');return;}
     var contents=[];
@@ -101,7 +106,7 @@ function sendToGemini(blob){
     xhr.setRequestHeader('Content-Type','application/json');
     xhr.setRequestHeader('x-goog-api-key',key);
     xhr.onreadystatechange=function(){
-      if(xhr.readyState!==4){return;}
+      if(xhr.readyState!==4){return;}clearInterval(timer);
       if(xhr.status<200||xhr.status>=300){
         setStatus('Geminiエラー '+xhr.status+': '+xhr.responseText.substring(0,300));
         return;
@@ -120,7 +125,7 @@ function sendToGemini(blob){
         lastReply=text;try{localStorage.setItem('lastReply',text);}catch(e){}setStatus('返答が届きました。読み上げられない場合は「返答を読み上げる」を押してください。');speak(text);
       }catch(e){setStatus('返答の解析エラー: '+e.message);}
     };
-    xhr.onerror=function(){setStatus('通信エラーです。Wi-Fiを確認してください。');};
+    xhr.onerror=function(){clearInterval(timer);setStatus('通信エラーです。Wi-Fiを確認してください。');};
     xhr.send(JSON.stringify({contents:contents}));
   });
 }
@@ -142,7 +147,13 @@ function stopRecording(){
     var gain=Math.min(8,0.9/peak);
     if(gain>1){for(i=0;i<samples.length;i++){samples[i]*=gain;}}
   }
-  lastBlob=encodeWAV(samples,sampleRate);
+  var outRate=16000,outSamples=samples;
+  if(sampleRate>outRate){
+    var ratio=sampleRate/outRate,outLen=Math.floor(samples.length/ratio);
+    outSamples=new Float32Array(outLen);
+    for(i=0;i<outLen;i++){outSamples[i]=samples[Math.floor(i*ratio)];}
+  }
+  lastBlob=encodeWAV(outSamples,outRate);
   if(wavUrl){URL.revokeObjectURL(wavUrl);}
   wavUrl=URL.createObjectURL(lastBlob);
   player.src=wavUrl;
