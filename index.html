@@ -134,7 +134,7 @@ function stopRecording(){
   recBtn.textContent='話す（押して録音開始）';
   try{if(processor){processor.disconnect();}}catch(e){}
   try{if(source){source.disconnect();}}catch(e){}
-  try{if(stream){var tracks=stream.getTracks();for(var i=0;i<tracks.length;i++){tracks[i].stop();}}}catch(e){}
+  /* マイクは止めずに保持し、次回の確認を避ける */
   var total=0,i;
   for(i=0;i<chunks.length;i++){total+=chunks[i].length;}
   var samples=new Float32Array(total),pos=0;
@@ -167,8 +167,19 @@ recBtn.onclick=function(){
     return;
   }
   try{window.speechSynthesis.cancel();}catch(e){}
+  if(stream){
+    startWithStream(stream);
+    return;
+  }
   setStatus('マイクの許可を確認しています。');
   navigator.mediaDevices.getUserMedia({audio:true}).then(function(s){
+    stream=s;
+    startWithStream(s);
+  }).catch(function(e){
+    setStatus('マイクエラー: '+(e&&e.name?e.name:e));
+  });
+};
+function startWithStream(s){
     stream=s;
     var AC=window.AudioContext||window.webkitAudioContext;
     audioCtx=new AC();
@@ -185,10 +196,7 @@ recBtn.onclick=function(){
     recording=true;
     recBtn.textContent='録音中…押すと送信';
     setStatus('録音中です。話し終わったらもう一度押してください。');
-  }).catch(function(e){
-    setStatus('マイクエラー: '+(e&&e.name?e.name:e));
-  });
-};
+}
 speakBtn.onclick=function(){var t=lastReply;if(!t){try{t=localStorage.getItem('lastReply')||'';}catch(e){}}if(t){speak(t);setStatus('返答を読み上げ中です。');}else{setStatus('まだ返答がありません。先に話しかけてください。');}};
 playBtn.onclick=function(){
   try{player.play();setStatus('録音を再生中です。');}
