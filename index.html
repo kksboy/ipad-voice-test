@@ -98,7 +98,7 @@ function sendToGemini(blob){
     var contents=[];
     for(var i=0;i<chatHistory.length;i++){contents.push(chatHistory[i]);}
     contents.push({role:'user',parts:[
-      {text:'あなたは日本語で答える丁寧な秘書です。添付音声を聞き取り、まず「聞き取り:」に続けて内容を書き、次に短く答えてください。返答は音声で読み上げるため、記号や箇条書きは避けてください。'},
+      {text:'あなたは日本語で答える丁寧な秘書です。添付音声を聞き取り、内容を繰り返さず、返答だけを短く答えてください。返答は音声で読み上げるため、記号や箇条書きは避けてください。'},
       {inline_data:{mime_type:'audio/wav',data:b64}}
     ]});
     var xhr=new XMLHttpRequest();
