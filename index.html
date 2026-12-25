@@ -3,40 +3,59 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>iPad音声テスト</title>
+<title>iPad音声チャット</title>
 <style>
-body{font-family:sans-serif;background:#111;color:#fff;text-align:center;padding:24px}
+body{font-family:sans-serif;background:#111;color:#fff;text-align:center;padding:20px}
 h1{font-size:28px}
-button{display:block;width:100%;max-width:520px;margin:18px auto;padding:28px 12px;font-size:26px;border-radius:18px;border:0;background:#2b7fff;color:#fff}
+button{display:block;width:100%;max-width:560px;margin:16px auto;padding:26px 12px;font-size:26px;border-radius:18px;border:0;background:#2b7fff;color:#fff}
 button:disabled{background:#555}
-#status{font-size:20px;line-height:1.6;min-height:64px}
-audio{width:100%;max-width:520px;margin-top:16px}
+input{display:block;width:92%;max-width:540px;margin:10px auto;padding:14px;font-size:18px;border-radius:10px;border:1px solid #888}
+#status{font-size:20px;line-height:1.6;min-height:60px}
+#log{max-width:560px;margin:16px auto;text-align:left;font-size:19px;line-height:1.6;white-space:pre-wrap}
+audio{width:100%;max-width:560px;margin-top:12px}
+.small{font-size:15px;color:#bbb}
 </style>
 </head>
 <body>
-<h1>iPad音声テスト</h1>
-<div id="status">まず読み上げを試してください。</div>
-<button id="speakBtn">1. 読み上げテスト</button>
-<button id="recBtn">2. 録音開始</button>
-<button id="playBtn" disabled>3. 録音を再生</button>
+<h1>iPad音声チャット</h1>
+<div id="status">APIキーを入れて保存してください。</div>
+<input id="keyInput" type="password" placeholder="Gemini APIキー">
+<button id="saveKeyBtn">APIキーを保存</button>
+<button id="recBtn">話す（押して録音開始）</button>
+<button id="playBtn" disabled>録音を再生</button>
 <audio id="player" controls></audio>
+<div id="log"></div>
+<div class="small">音声はGeminiへ送られます。キーはこの端末内にだけ保存されます。</div>
 <script>
 var statusEl=document.getElementById('status');
-var speakBtn=document.getElementById('speakBtn');
+var logEl=document.getElementById('log');
+var keyInput=document.getElementById('keyInput');
+var saveKeyBtn=document.getElementById('saveKeyBtn');
 var recBtn=document.getElementById('recBtn');
 var playBtn=document.getElementById('playBtn');
 var player=document.getElementById('player');
-var recording=false, audioCtx=null, stream=null, source=null, processor=null, chunks=[], sampleRate=44100, wavUrl=null;
+var recording=false,audioCtx=null,stream=null,source=null,processor=null,chunks=[],sampleRate=44100,wavUrl=null,lastBlob=null;
+var history=[];
 function setStatus(t){statusEl.textContent=t;}
-speakBtn.onclick=function(){
+function addLog(t){logEl.textContent+=t+'\n\n';}
+try{
+  var savedKey=localStorage.getItem('geminiApiKey');
+  if(savedKey){keyInput.value=savedKey;setStatus('準備できました。「話す」を押してください。');}
+}catch(e){}
+saveKeyBtn.onclick=function(){
+  var k=keyInput.value.replace(/^\s+|\s+$/g,'');
+  if(!k){setStatus('APIキーが空です。');return;}
+  try{localStorage.setItem('geminiApiKey',k);}catch(e){}
+  setStatus('保存しました。「話す」を押してください。');
+};
+function speak(text){
   try{
-    var u=new SpeechSynthesisUtterance('こんにちは。読み上げテストです。聞こえましたら成功です。');
+    var u=new SpeechSynthesisUtterance(text);
     u.lang='ja-JP';
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(u);
-    setStatus('読み上げ中です。聞こえましたか。');
-  }catch(e){setStatus('読み上げエラー: '+e.message);}
-};
+  }catch(e){}
+}
 function encodeWAV(samples,sr){
   var buffer=new ArrayBuffer(44+samples.length*2);
   var view=new DataView(buffer);
@@ -52,9 +71,60 @@ function encodeWAV(samples,sr){
   }
   return new Blob([view],{type:'audio/wav'});
 }
+function blobToBase64(blob,cb){
+  var reader=new FileReader();
+  reader.onloadend=function(){
+    var s=String(reader.result||'');
+    var idx=s.indexOf(',');
+    cb(idx>=0?s.substring(idx+1):s);
+  };
+  reader.onerror=function(){cb(null);};
+  reader.readAsDataURL(blob);
+}
+function sendToGemini(blob){
+  var key=keyInput.value.replace(/^\s+|\s+$/g,'');
+  if(!key){setStatus('先にAPIキーを保存してください。');return;}
+  setStatus('Geminiへ送っています。');
+  blobToBase64(blob,function(b64){
+    if(!b64){setStatus('音声の変換に失敗しました。');return;}
+    var contents=[];
+    for(var i=0;i<history.length;i++){contents.push(history[i]);}
+    contents.push({role:'user',parts:[
+      {text:'あなたは日本語で答える丁寧な秘書です。添付音声を聞き取り、まず「聞き取り:」に続けて内容を書き、次に短く答えてください。返答は音声で読み上げるため、記号や箇条書きは避けてください。'},
+      {inline_data:{mime_type:'audio/wav',data:b64}}
+    ]});
+    var xhr=new XMLHttpRequest();
+    xhr.open('POST','https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent',true);
+    xhr.setRequestHeader('Content-Type','application/json');
+    xhr.setRequestHeader('x-goog-api-key',key);
+    xhr.onreadystatechange=function(){
+      if(xhr.readyState!==4){return;}
+      if(xhr.status<200||xhr.status>=300){
+        setStatus('Geminiエラー '+xhr.status+': '+xhr.responseText.substring(0,300));
+        return;
+      }
+      try{
+        var data=JSON.parse(xhr.responseText);
+        var text='';
+        var cand=data.candidates&&data.candidates[0];
+        var parts=cand&&cand.content&&cand.content.parts;
+        if(parts){for(var j=0;j<parts.length;j++){if(parts[j].text){text+=parts[j].text;}}}
+        if(!text){setStatus('返答が空でした。');return;}
+        addLog(text);
+        history.push({role:'user',parts:[{text:'（音声で話しました）'}]});
+        history.push({role:'model',parts:[{text:text}]});
+        if(history.length>12){history=history.slice(history.length-12);}
+        setStatus('返答を読み上げます。');
+        speak(text);
+      }catch(e){setStatus('返答の解析エラー: '+e.message);}
+    };
+    xhr.onerror=function(){setStatus('通信エラーです。Wi-Fiを確認してください。');};
+    xhr.send(JSON.stringify({contents:contents}));
+  });
+}
 function stopRecording(){
   recording=false;
-  recBtn.textContent='2. 録音開始';
+  recBtn.textContent='話す（押して録音開始）';
   try{if(processor){processor.disconnect();}}catch(e){}
   try{if(source){source.disconnect();}}catch(e){}
   try{if(stream){var tracks=stream.getTracks();for(var i=0;i<tracks.length;i++){tracks[i].stop();}}}catch(e){}
@@ -64,19 +134,26 @@ function stopRecording(){
   for(i=0;i<chunks.length;i++){samples.set(chunks[i],pos);pos+=chunks[i].length;}
   chunks=[];
   if(total===0){setStatus('録音データがありませんでした。');return;}
-  var blob=encodeWAV(samples,sampleRate);
+  var peak=0;
+  for(i=0;i<samples.length;i++){var a=Math.abs(samples[i]);if(a>peak){peak=a;}}
+  if(peak>0){
+    var gain=Math.min(8,0.9/peak);
+    if(gain>1){for(i=0;i<samples.length;i++){samples[i]*=gain;}}
+  }
+  lastBlob=encodeWAV(samples,sampleRate);
   if(wavUrl){URL.revokeObjectURL(wavUrl);}
-  wavUrl=URL.createObjectURL(blob);
+  wavUrl=URL.createObjectURL(lastBlob);
   player.src=wavUrl;
   playBtn.disabled=false;
-  setStatus('録音できました。「3. 録音を再生」を押してください。');
+  sendToGemini(lastBlob);
 }
 recBtn.onclick=function(){
   if(recording){stopRecording();return;}
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
-    setStatus('このブラウザではマイク取得に対応していません。Safariで開いてください。');
+    setStatus('このブラウザではマイクに対応していません。Safariで開いてください。');
     return;
   }
+  try{window.speechSynthesis.cancel();}catch(e){}
   setStatus('マイクの許可を確認しています。');
   navigator.mediaDevices.getUserMedia({audio:true}).then(function(s){
     stream=s;
@@ -88,20 +165,19 @@ recBtn.onclick=function(){
     chunks=[];
     processor.onaudioprocess=function(e){
       if(!recording){return;}
-      var input=e.inputBuffer.getChannelData(0);
-      chunks.push(new Float32Array(input));
+      chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
     };
     source.connect(processor);
     processor.connect(audioCtx.destination);
     recording=true;
-    recBtn.textContent='録音中…押すと停止';
-    setStatus('録音中です。何か話してから、もう一度ボタンを押してください。');
+    recBtn.textContent='録音中…押すと送信';
+    setStatus('録音中です。話し終わったらもう一度押してください。');
   }).catch(function(e){
     setStatus('マイクエラー: '+(e&&e.name?e.name:e));
   });
 };
 playBtn.onclick=function(){
-  try{player.play();setStatus('再生中です。自分の声が聞こえましたか。');}
+  try{player.play();setStatus('録音を再生中です。');}
   catch(e){setStatus('再生エラー: '+e.message);}
 };
 </script>
